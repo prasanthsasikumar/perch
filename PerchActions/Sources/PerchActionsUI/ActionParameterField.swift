@@ -64,6 +64,19 @@ public struct ShortcutRecorder: View {
     private var isRecording: Bool { monitor != nil }
 
     public var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            recorder
+            if isRecording {
+                Text("macOS keeps some shortcuts for itself, such as ⇧⌘3, ⇧⌘4 and ⇧⌘5. For those, pick the Screenshot or Screenshot Selection action instead.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onDisappear(perform: stop)
+    }
+
+    private var recorder: some View {
         HStack(spacing: 6) {
             Button(action: toggle) {
                 Text(label)
@@ -84,7 +97,6 @@ public struct ShortcutRecorder: View {
                 .accessibilityLabel("Clear shortcut")
             }
         }
-        .onDisappear(perform: stop)
     }
 
     private var label: String {
