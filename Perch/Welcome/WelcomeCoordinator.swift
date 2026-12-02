@@ -10,12 +10,10 @@ import SwiftUI
 @MainActor
 final class WelcomeCoordinator: NSObject, NSWindowDelegate {
     private let registry: PluginRegistry
-    private let appState: AppState
     private var window: NSWindow?
 
-    init(registry: PluginRegistry, appState: AppState) {
+    init(registry: PluginRegistry) {
         self.registry = registry
-        self.appState = appState
     }
 
     /// Opens the welcome window on a fresh install; a no-op otherwise.
@@ -62,8 +60,9 @@ final class WelcomeCoordinator: NSObject, NSWindowDelegate {
         guard openPanel else { return }
         // After the window is gone, so the panel is not dismissed by the
         // focus change that closing it causes.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [appState] in
-            appState.isMenuPresented = true
+        // The panel cannot already be open: the welcome window had focus.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            MenuBarPanel.toggle()
         }
     }
 

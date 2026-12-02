@@ -4,7 +4,6 @@ import BusyPlugin
 import DownloadPlugin
 import InternetPlugin
 import MarketPlugin
-import MenuBarExtraAccess
 import TasksPlugin
 import PerchKit
 import ScrollPlugin
@@ -24,7 +23,6 @@ extension PluginContext {
 @main
 struct PerchApp: App {
     @State private var registry: PluginRegistry
-    @State private var appState: AppState
     private let welcome: WelcomeCoordinator
     @State private var sleep = SleepController()
     @AppStorage("showTitleInMenuBar") private var showTitleInMenuBar = true
@@ -44,10 +42,9 @@ struct PerchApp: App {
             plugins: PerchApp.makePlugins(),
             freshInstallEnabled: [Tasks.identifier, Internet.identifier]
         )
-        let appState = AppState()
         _registry = State(initialValue: registry)
-        _appState = State(initialValue: appState)
-        welcome = WelcomeCoordinator(registry: registry, appState: appState)
+        welcome = WelcomeCoordinator(registry: registry)
+        MenuBarPanel.registerShortcut()
         PerchApp.flushPluginsOnTermination(registry)
         // Once the app has finished launching; a window ordered in from
         // `App.init` can open before AppKit is ready to show it.
@@ -83,8 +80,6 @@ struct PerchApp: App {
     }
 
     var body: some Scene {
-        @Bindable var appState = appState
-
         MenuBarExtra {
             PanelView(registry: registry, sleep: sleep)
         } label: {
@@ -96,7 +91,6 @@ struct PerchApp: App {
                 )
             )
         }
-        .menuBarExtraAccess(isPresented: $appState.isMenuPresented)
         .menuBarExtraStyle(.window)
 
         Settings {
