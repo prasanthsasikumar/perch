@@ -38,8 +38,8 @@ alongside reversing.
 ## Anti-goals
 
 - Any lag on ordinary clicks or scrolls. The tap callback stays as it is
-  now: read a few fields, decide, return; actions run after the callback
-  returns, on the main queue.
+  now: read a few fields, decide, return; actions run on the main queue
+  while the tap runs on its own thread.
 - Fighting Logi Options+ (installed and running on this Mac). Perch must
   never remap a button on a mouse that has no Perch profile, and the panel
   warns when Logi Options+ is running, as it does for Scroll Reverser.
@@ -133,12 +133,14 @@ model", and the companion installs the tap on `needsTap`.
   Unbound: pass through. `otherMouseDragged` for a swallowed button is also
   dropped. Lookup is a dictionary from button number, built when settings or
   connected mice change, so the callback does no allocation.
-- **Where actions run (my call)**: not on the main queue. The executor
-  blocks (synchronous AppleScript to System Events, short sleeps, a
-  first-time Automation prompt), and the tap lives on the main run loop, so
-  running actions there would stall every click and scroll and could get
-  the tap disabled. Actions go to one serial background queue owned by the
-  executor; NSAppleScript is only ever used from that queue.
+- **Where actions run (my call, revised while planning)**: the event tap
+  moves off the main run loop onto its own thread; actions stay on the main
+  queue, as in Tap. The executor blocks (synchronous AppleScript to System
+  Events, short sleeps, a first-time Automation prompt) and NSAppleScript is
+  only safe on the main thread, so the tap is what moves: a slow action can
+  then never stall clicks or scrolls or get the tap disabled. The tap
+  thread reads settings and the button lookup from an immutable snapshot
+  swapped under a lock.
 - **Connect order at launch (my call)**: mice already connected when the
   companion starts are ordered as IOHIDManager lists them. Two set-up mice
   connected at launch is rare for this user; the order is not persisted. The
