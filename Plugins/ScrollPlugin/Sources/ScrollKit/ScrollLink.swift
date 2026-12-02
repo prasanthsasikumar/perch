@@ -1,4 +1,5 @@
 import Foundation
+import PerchActions
 
 /// How Perch and the PerchScroll companion talk.
 ///
@@ -30,6 +31,11 @@ public enum ScrollLink {
     /// Scroll Reverser does the same job. Both at once reverse the wheel
     /// twice, which looks like neither is working.
     public static let scrollReverserBundleIdentifier = "com.pilotmoon.scroll-reverser"
+
+    /// Logitech Options+ and its background agent, which can claim the extra
+    /// buttons before the tap sees them. Read from the installed app and the
+    /// running agent's Info.plist.
+    public static let logiOptionsBundleIdentifiers = ["com.logi.optionsplus", "com.logi.cp-dev-mgr"]
 
     /// Where Accessibility is granted.
     public static let accessibilitySettingsURL = URL(
@@ -71,6 +77,13 @@ public enum ScrollCommand: String, Equatable, Sendable {
     /// Ask macOS for Accessibility, which lists PerchScroll in System
     /// Settings, and open that pane.
     case requestAccessibility = "request"
+    /// Report the next extra button pressed, so the panel can name it.
+    case learnButton = "learn"
+    case cancelLearn = "cancel-learn"
+    /// Ask macOS for permission to post events (keyboard shortcuts).
+    case requestPostEvent = "request-post"
+    /// Ask macOS for permission to control other apps with Apple events.
+    case requestAutomation = "request-automation"
 
     public var encoded: String { rawValue }
 
@@ -91,8 +104,37 @@ public struct ScrollStatus: Codable, Equatable, Sendable {
     public var lastWasReversed = false
     public var configError: String?
     public var tapError: String?
+    /// Mice currently attached, in the order they connected.
+    public var connectedMice: [MouseModel] = []
+    /// The mouse whose profile is in force, if any.
+    public var activeModel: MouseModel?
+    /// The button pressed while learning, and how many presses so far, so a
+    /// repeat of the same button still changes the status.
+    public var learnedButton: Int?
+    public var learnCount = 0
+    public var permissions = ActionPermissions()
+    /// Logitech Options+ is running and may be taking the buttons.
+    public var logiOptionsRunning = false
 
     public init() {}
+
+    /// A field missing from the JSON takes its default, so a status from an
+    /// older companion still reads.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        isTrusted = try c.decodeIfPresent(Bool.self, forKey: .isTrusted) ?? false
+        isTapActive = try c.decodeIfPresent(Bool.self, forKey: .isTapActive) ?? false
+        lastDevice = try c.decodeIfPresent(ScrollDevice.self, forKey: .lastDevice)
+        lastWasReversed = try c.decodeIfPresent(Bool.self, forKey: .lastWasReversed) ?? false
+        configError = try c.decodeIfPresent(String.self, forKey: .configError)
+        tapError = try c.decodeIfPresent(String.self, forKey: .tapError)
+        connectedMice = try c.decodeIfPresent([MouseModel].self, forKey: .connectedMice) ?? []
+        activeModel = try c.decodeIfPresent(MouseModel.self, forKey: .activeModel)
+        learnedButton = try c.decodeIfPresent(Int.self, forKey: .learnedButton)
+        learnCount = try c.decodeIfPresent(Int.self, forKey: .learnCount) ?? 0
+        permissions = try c.decodeIfPresent(ActionPermissions.self, forKey: .permissions) ?? ActionPermissions()
+        logiOptionsRunning = try c.decodeIfPresent(Bool.self, forKey: .logiOptionsRunning) ?? false
+    }
 
     public var encoded: String? {
         (try? JSONEncoder().encode(self)).flatMap { String(data: $0, encoding: .utf8) }

@@ -11,12 +11,13 @@ let package = Package(
         .library(name: "ScrollKit", targets: ["ScrollKit"]),
     ],
     dependencies: [
-        .package(path: "../../PerchKit")
+        .package(path: "../../PerchKit"),
+        .package(path: "../../PerchActions"),
     ],
     targets: [
-        .target(name: "ScrollKit"),
+        .target(name: "ScrollKit", dependencies: ["PerchActions"]),
         .target(name: "ScrollPlugin", dependencies: ["ScrollKit", "PerchKit"]),
-        .testTarget(name: "ScrollKitTests", dependencies: ["ScrollKit"]),
+        .testTarget(name: "ScrollKitTests", dependencies: ["ScrollKit", "PerchActions"]),
         // PerchKit is listed explicitly for the same reason as Tap's: the
         // tests construct a PluginStorage directly.
         .testTarget(name: "ScrollPluginTests", dependencies: ["ScrollPlugin", "ScrollKit", "PerchKit"]),

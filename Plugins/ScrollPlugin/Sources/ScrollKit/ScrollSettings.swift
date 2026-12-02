@@ -1,4 +1,5 @@
 import Foundation
+import PerchActions
 
 /// Everything the user sets. Perch owns this file and writes it; the
 /// companion only ever reads it.
@@ -16,6 +17,11 @@ public struct ScrollSettings: Codable, Equatable, Sendable {
     /// Perch switches a new plugin on for everyone who upgrades, so nothing is
     /// reversed until the user has been through the panel's setup.
     public var hasCompletedSetup: Bool
+    /// Run actions from the extra buttons of a mouse that has a profile.
+    /// Off: every button event passes through untouched.
+    public var buttonsOn: Bool
+    /// One profile per mouse model that has bindings.
+    public var profiles: [MouseProfile]
 
     /// Natural scrolling is one switch in macOS and applies to every device.
     /// Most people who want this plugin have it on and want the wheel back
@@ -26,7 +32,9 @@ public struct ScrollSettings: Codable, Equatable, Sendable {
         reverseTrackpad: false,
         reverseVertical: true,
         reverseHorizontal: true,
-        hasCompletedSetup: false
+        hasCompletedSetup: false,
+        buttonsOn: false,
+        profiles: []
     )
 
     public init(
@@ -35,7 +43,9 @@ public struct ScrollSettings: Codable, Equatable, Sendable {
         reverseTrackpad: Bool,
         reverseVertical: Bool,
         reverseHorizontal: Bool,
-        hasCompletedSetup: Bool
+        hasCompletedSetup: Bool,
+        buttonsOn: Bool = false,
+        profiles: [MouseProfile] = []
     ) {
         self.isOn = isOn
         self.reverseMouse = reverseMouse
@@ -43,6 +53,8 @@ public struct ScrollSettings: Codable, Equatable, Sendable {
         self.reverseVertical = reverseVertical
         self.reverseHorizontal = reverseHorizontal
         self.hasCompletedSetup = hasCompletedSetup
+        self.buttonsOn = buttonsOn
+        self.profiles = profiles
     }
 
     /// A key missing from the file takes its default, so a file written by an
@@ -56,6 +68,8 @@ public struct ScrollSettings: Codable, Equatable, Sendable {
         reverseVertical = try c.decodeIfPresent(Bool.self, forKey: .reverseVertical) ?? fallback.reverseVertical
         reverseHorizontal = try c.decodeIfPresent(Bool.self, forKey: .reverseHorizontal) ?? fallback.reverseHorizontal
         hasCompletedSetup = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedSetup) ?? fallback.hasCompletedSetup
+        buttonsOn = try c.decodeIfPresent(Bool.self, forKey: .buttonsOn) ?? fallback.buttonsOn
+        profiles = try c.decodeIfPresent([MouseProfile].self, forKey: .profiles) ?? fallback.profiles
     }
 
     /// Whether the companion should be changing anything at all. When this is
@@ -75,5 +89,21 @@ public struct ScrollSettings: Codable, Equatable, Sendable {
         if reverseVertical { axes.insert(.vertical) }
         if reverseHorizontal { axes.insert(.horizontal) }
         return axes
+    }
+
+    /// The profile whose bindings apply: the most recently connected mouse
+    /// (`connected` is in connect order) that has one. Nil with Buttons off.
+    public func activeProfile(connected: [MouseModel]) -> MouseProfile? {
+        guard buttonsOn else { return nil }
+        for model in connected.reversed() {
+            if let profile = profiles.first(where: { $0.model == model }) { return profile }
+        }
+        return nil
+    }
+
+    /// Whether the companion needs its event tap: to reverse scrolls, or to
+    /// catch the buttons of the active mouse.
+    public func needsTap(connected: [MouseModel]) -> Bool {
+        isReversing || activeProfile(connected: connected)?.bindings.contains(where: \.isRunnable) == true
     }
 }
