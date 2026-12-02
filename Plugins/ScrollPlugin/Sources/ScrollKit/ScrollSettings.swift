@@ -101,6 +101,11 @@ public struct ScrollSettings: Codable, Equatable, Sendable {
         return nil
     }
 
+    /// Whether any mouse has a button bound, with Buttons on.
+    public var hasButtonBindings: Bool {
+        buttonsOn && profiles.contains { !$0.bindings.isEmpty }
+    }
+
     /// Whether the companion needs its event tap: to reverse scrolls, or to
     /// catch the buttons of the active mouse.
     public func needsTap(connected: [MouseModel]) -> Bool {
