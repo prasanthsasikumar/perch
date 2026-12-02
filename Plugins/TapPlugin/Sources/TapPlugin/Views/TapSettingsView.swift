@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import PerchActionsUI
 import TapKit
 
 /// Tap's pane in Perch's Settings: MacTap's five settings panes as tabs.

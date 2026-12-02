@@ -1,4 +1,5 @@
 import SwiftUI
+import PerchActionsUI
 import TapKit
 
 /// MacTap's side colours: orange left, blue right.
@@ -122,26 +123,6 @@ struct PulseDot: View {
                 .frame(width: 6, height: 6)
         }
         .accessibilityHidden(true)
-    }
-}
-
-/// Every action, grouped the way MacTap groups them.
-struct ActionPicker: View {
-    @Binding var selection: ActionType
-
-    var body: some View {
-        Picker("Action", selection: $selection) {
-            ForEach(ActionCategory.allCases) { category in
-                Section(category.title) {
-                    ForEach(category.types) { type in
-                        Label(type.displayName, systemImage: type.icon).tag(type)
-                    }
-                }
-            }
-        }
-        .labelsHidden()
-        .pickerStyle(.menu)
-        .fixedSize()
     }
 }
 

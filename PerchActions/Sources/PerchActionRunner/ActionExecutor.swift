@@ -3,43 +3,45 @@ import ApplicationServices
 import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
-import TapKit
+import PerchActions
 
 /// Runs what a knock is mapped to. Ported from MacTap.
 ///
 /// Nearly everything here is something Perch's sandbox refuses: posting
 /// keystrokes into other apps, scripting System Events, running the user's
 /// shell commands. That is the second reason this companion exists.
-final class ActionExecutor {
+public final class ActionExecutor {
     private let permissions: Permissions
-    private let sound: TapSound
+    private let logPrefix: String
     /// A knock tried to type without Accessibility.
-    var onBlocked: (() -> Void)?
+    public var onBlocked: (() -> Void)?
 
     private var targetPID: pid_t = 0
 
-    init(permissions: Permissions, sound: TapSound) {
+    public init(permissions: Permissions, logPrefix: String) {
         self.permissions = permissions
-        self.sound = sound
+        self.logPrefix = logPrefix
     }
 
-    func execute(_ slot: GestureSlot, targeting app: NSRunningApplication? = nil) {
+    /// Runs on the main queue, hopping there when called from elsewhere.
+    /// `.soundFX` and `.none` do nothing here: the caller plays its own sound.
+    public func execute(_ action: ActionType, parameter: String, targeting app: NSRunningApplication? = nil) {
         if Thread.isMainThread {
-            perform(slot, targeting: app)
+            perform(action, parameter: parameter, targeting: app)
         } else {
-            DispatchQueue.main.async { self.perform(slot, targeting: app) }
+            DispatchQueue.main.async { self.perform(action, parameter: parameter, targeting: app) }
         }
     }
 
-    private func perform(_ slot: GestureSlot, targeting app: NSRunningApplication?) {
-        NSLog("Perch Tap: execute %@ for %@ × %d", slot.actionType.displayName, slot.side.rawValue, slot.tapCount)
+    private func perform(_ action: ActionType, parameter: String, targeting app: NSRunningApplication?) {
+        log("execute %@", action.displayName)
 
         targetPID = pid_t(app?.processIdentifier ?? 0)
-        if slot.actionType.needsAccessibility {
+        if action.needsAccessibility {
             activate(app)
         }
 
-        switch slot.actionType {
+        switch action {
         case .none: break
         case .copy: sendKeyboardShortcut("cmd+c")
         case .paste: sendKeyboardShortcut("cmd+v")
@@ -52,12 +54,12 @@ final class ActionExecutor {
         case .aiReject: sendKey(KeyChord(keyCode: UInt16(kVK_Escape)))
         case .newTab: sendKeyboardShortcut("cmd+t")
         case .closeTab: sendKeyboardShortcut("cmd+w")
-        case .shellCommand: runShell(slot.parameter)
-        case .appleScript: runAppleScript(slot.parameter)
-        case .openURL: openURL(slot.parameter)
-        case .openApp: openApp(slot.parameter)
-        case .runShortcut: runShortcut(slot.parameter)
-        case .keyboardShortcut: sendKeyboardShortcut(slot.parameter)
+        case .shellCommand: runShell(parameter)
+        case .appleScript: runAppleScript(parameter)
+        case .openURL: openURL(parameter)
+        case .openApp: openApp(parameter)
+        case .runShortcut: runShortcut(parameter)
+        case .keyboardShortcut: sendKeyboardShortcut(parameter)
         case .mediaPlayPause: postSystemKey(NX_KEYTYPE_PLAY)
         case .mediaNext: postSystemKey(NX_KEYTYPE_NEXT)
         case .mediaPrevious: postSystemKey(NX_KEYTYPE_PREVIOUS)
@@ -81,8 +83,12 @@ final class ActionExecutor {
         case .tileRight: sendKeyboardShortcut("fn+ctrl+right")
         case .toggleDarkMode: toggleDarkMode()
         case .dictation: startDictation()
-        case .soundFX: sound.playTapSound(side: slot.side, tapCount: slot.tapCount)
+        case .soundFX: break
         }
+    }
+
+    private func log(_ format: String, _ args: CVarArg...) {
+        NSLog("%@", "\(logPrefix): " + String(format: format, arguments: args))
     }
 
     // MARK: - Shell / AppleScript / URL / App
@@ -98,7 +104,7 @@ final class ActionExecutor {
         do {
             try task.run()
         } catch {
-            NSLog("Perch Tap: shell failed: %@", error.localizedDescription)
+            log("shell failed: %@", error.localizedDescription)
         }
     }
 
@@ -109,7 +115,7 @@ final class ActionExecutor {
             var errorInfo: NSDictionary?
             NSAppleScript(source: trimmed)?.executeAndReturnError(&errorInfo)
             if let errorInfo {
-                NSLog("Perch Tap: AppleScript error: %@", String(describing: errorInfo))
+                self.log("AppleScript error: %@", String(describing: errorInfo))
             }
         }
     }
@@ -138,7 +144,7 @@ final class ActionExecutor {
         if let url = applicationURL(named: trimmed) {
             NSWorkspace.shared.openApplication(at: url, configuration: config) { _, error in
                 if let error {
-                    NSLog("Perch Tap: openApplication failed: %@", error.localizedDescription)
+                    self.log("openApplication failed: %@", error.localizedDescription)
                     self.runShell("open -a \(Self.shellQuote(trimmed))")
                 }
             }
@@ -165,7 +171,7 @@ final class ActionExecutor {
         do {
             try task.run()
         } catch {
-            NSLog("Perch Tap: shortcuts run failed: %@", error.localizedDescription)
+            log("shortcuts run failed: %@", error.localizedDescription)
         }
     }
 
@@ -274,7 +280,7 @@ final class ActionExecutor {
 
     private func sendKeyboardShortcut(_ shortcut: String) {
         guard let chord = KeyChord(parsing: shortcut) else {
-            NSLog("Perch Tap: could not parse shortcut: %@", shortcut)
+            log("could not parse shortcut: %@", shortcut)
             return
         }
         sendKey(chord)
@@ -305,7 +311,7 @@ final class ActionExecutor {
         var errorInfo: NSDictionary?
         NSAppleScript(source: source)?.executeAndReturnError(&errorInfo)
         if let errorInfo, let number = errorInfo[NSAppleScript.errorNumber] as? Int, number != 0 {
-            NSLog("Perch Tap: System Events key code %d failed (%d)", Int(chord.keyCode), number)
+            log("System Events key code %d failed (%d)", Int(chord.keyCode), number)
             permissions.recordAppleEvents(errorNumber: number)
             if number == -1743 || number == -1708 {
                 permissions.requestAppleEvents()

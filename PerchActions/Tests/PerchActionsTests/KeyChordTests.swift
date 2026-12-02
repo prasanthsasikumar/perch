@@ -1,5 +1,5 @@
 import Carbon.HIToolbox
-import TapKit
+@testable import PerchActions
 import XCTest
 
 final class KeyChordTests: XCTestCase {
