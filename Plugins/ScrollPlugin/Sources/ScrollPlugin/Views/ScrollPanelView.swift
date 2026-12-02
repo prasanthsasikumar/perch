@@ -1,3 +1,4 @@
+import AppKit
 import ScrollKit
 import SwiftUI
 
@@ -89,6 +90,7 @@ struct ScrollReverserWarning: View {
 /// Set up: the status, the master switch, and the four toggles.
 private struct ScrollDashboard: View {
     @Bindable var store: ScrollStore
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -108,6 +110,24 @@ private struct ScrollDashboard: View {
             }
             .disabled(!store.settings.isOn)
             .opacity(store.settings.isOn ? 1 : 0.5)
+
+            if store.settings.buttonsOn {
+                HStack {
+                    Label(store.status?.activeModel.map { "Buttons: \($0.name)" } ?? "Buttons: no set-up mouse connected",
+                          systemImage: "computermouse")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Settings…") {
+                        // A menu bar only app is not frontmost when its panel
+                        // is clicked; activate first, as the other panels do.
+                        NSApp.activate(ignoringOtherApps: true)
+                        openSettings()
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                }
+            }
 
             if store.state == .active, let device = store.status?.lastDevice {
                 HStack {

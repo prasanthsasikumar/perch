@@ -36,6 +36,8 @@ struct ScrollSettingsView: View {
             }
             .disabled(!store.settings.isOn)
 
+            ButtonsSection(store: store)
+
             Section {
                 LabeledContent("Accessibility") {
                     if store.isTrusted {
