@@ -21,8 +21,12 @@ public final class Permissions {
 
     private var pollTimer: Timer?
     private var lastBlockedPromptAt: TimeInterval = 0
+    private let logPrefix: String
 
-    public init() {}
+    /// `logPrefix` starts every log line, naming the companion that asked.
+    public init(logPrefix: String = "Perch Tap") {
+        self.logPrefix = logPrefix
+    }
 
     public func checkAll() {
         let before = state
@@ -48,6 +52,11 @@ public final class Permissions {
         }
     }
 
+    public func stopPolling() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
     public func request(_ kind: PermissionKind) {
         switch kind {
         case .accessibility: requestAccessibility()
@@ -65,7 +74,7 @@ public final class Permissions {
     }
 
     private func requestAccessibility() {
-        NSLog("Perch Tap: requesting Accessibility + Post Event")
+        NSLog("%@: requesting Accessibility + Post Event", logPrefix)
         // Post Event is a separate TCC service. Tahoe drops Command-chords
         // unless this grant is actually present, even if Accessibility looks on.
         _ = CGRequestPostEventAccess()
@@ -89,7 +98,7 @@ public final class Permissions {
     }
 
     private func requestInputMonitoring() {
-        NSLog("Perch Tap: requesting Input Monitoring")
+        NSLog("%@: requesting Input Monitoring", logPrefix)
         IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
         openSettings(.inputMonitoring)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
@@ -100,7 +109,7 @@ public final class Permissions {
     /// There is no way to ask about Automation without trying it, so this
     /// tries the cheapest thing System Events will do.
     public func requestAppleEvents(openSettings shouldOpen: Bool = true) {
-        NSLog("Perch Tap: requesting Automation of System Events")
+        NSLog("%@: requesting Automation of System Events", logPrefix)
         if shouldOpen { openSettings(.automation) }
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var errorInfo: NSDictionary?
