@@ -66,6 +66,24 @@ final class ButtonStateTests: XCTestCase {
         XCTAssertEqual(state.down(button: 3), .pass)
     }
 
+    func testHasSwallowedWhileATakenButtonIsHeld() {
+        let state = state([back])
+        XCTAssertFalse(state.hasSwallowed)
+        XCTAssertEqual(state.down(button: 5), .pass)
+        XCTAssertFalse(state.hasSwallowed)
+        state.beginLearning()
+        XCTAssertEqual(state.down(button: 4), .learned(4))
+        XCTAssertTrue(state.hasSwallowed)
+        XCTAssertEqual(state.down(button: 3), .run(back))
+        XCTAssertEqual(state.up(button: 4), .swallow)
+        XCTAssertTrue(state.hasSwallowed)
+        XCTAssertEqual(state.up(button: 3), .swallow)
+        XCTAssertFalse(state.hasSwallowed)
+        XCTAssertEqual(state.down(button: 3), .run(back))
+        state.clearSwallowed()
+        XCTAssertFalse(state.hasSwallowed)
+    }
+
     func testLeftAndRightAreNeverTouched() {
         let state = state([ButtonBinding(button: 0, action: .copy), ButtonBinding(button: 1, action: .paste)])
         XCTAssertEqual(state.down(button: 0), .pass)

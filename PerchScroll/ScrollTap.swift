@@ -21,6 +21,9 @@ final class ScrollTap {
     private let onRun: (ButtonBinding) -> Void
     /// A button was pressed while learning. Called on the main queue.
     private let onLearned: (Int) -> Void
+    /// The last taken button was released, so the tap may no longer be
+    /// needed. Called on the main queue.
+    private let onReleased: () -> Void
 
     private let lock: UnsafeMutablePointer<os_unfair_lock> = {
         let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
@@ -39,9 +42,14 @@ final class ScrollTap {
     private var source: CFRunLoopSource?
     private var runLoop: CFRunLoop?
 
-    init(onRun: @escaping (ButtonBinding) -> Void, onLearned: @escaping (Int) -> Void) {
+    init(
+        onRun: @escaping (ButtonBinding) -> Void,
+        onLearned: @escaping (Int) -> Void,
+        onReleased: @escaping () -> Void
+    ) {
         self.onRun = onRun
         self.onLearned = onLearned
+        self.onReleased = onReleased
     }
 
     deinit {
@@ -75,6 +83,9 @@ final class ScrollTap {
     func beginLearning() { locked { buttons.beginLearning() } }
     func cancelLearning() { locked { buttons.cancelLearning() } }
     func clearSwallowed() { locked { buttons.clearSwallowed() } }
+    /// A taken button is still held; removing the tap now would let its
+    /// release through to the app on its own.
+    var hasSwallowed: Bool { locked { buttons.hasSwallowed } }
 
     /// Returns false if macOS refused, which it does without Accessibility.
     @discardableResult
@@ -183,12 +194,17 @@ final class ScrollTap {
         case .otherMouseUp: buttons.up(button: button)
         default: buttons.dragged(button: button)
         }
+        let releasedLast = type == .otherMouseUp && decision == .swallow && !buttons.hasSwallowed
         os_unfair_lock_unlock(lock)
 
         switch decision {
         case .pass:
             return true
         case .swallow:
+            if releasedLast {
+                let onReleased = onReleased
+                DispatchQueue.main.async { onReleased() }
+            }
             return false
         case .run(let binding):
             let onRun = onRun

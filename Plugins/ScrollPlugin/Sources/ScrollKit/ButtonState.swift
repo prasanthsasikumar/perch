@@ -30,6 +30,13 @@ public final class ButtonState {
 
     public init() {}
 
+    /// Whether a taken button is still held, so its release is still to be
+    /// swallowed. The tap must stay installed until it is, or the app under
+    /// the pointer gets a release with no press.
+    public var hasSwallowed: Bool {
+        swallowed != 0
+    }
+
     public func setTable(_ table: ButtonTable) {
         self.table = table
     }

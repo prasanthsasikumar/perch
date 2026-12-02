@@ -22,7 +22,11 @@ final class Companion {
 
     private lazy var tap = ScrollTap(
         onRun: { [weak self] binding in self?.run(binding) },
-        onLearned: { [weak self] button in self?.learned(button) }
+        onLearned: { [weak self] button in self?.learned(button) },
+        onReleased: { [weak self] in
+            self?.update()
+            self?.sendStatus()
+        }
     )
     private let watcher = MouseWatcher()
     private let permissions = Permissions(logPrefix: "Perch Scroll")
@@ -135,7 +139,11 @@ final class Companion {
         // every button event passes untouched.
         tap.setTable(ButtonTable(profile: settings.activeProfile(connected: watcher.connected)))
         updatePermissionPolling()
-        guard settings.needsTap(connected: watcher.connected) || isLearning, isTrusted else {
+        // A button the tap took (a learned one, say) stays caught until it
+        // is released, or the app would get a release with no press; the tap
+        // calls back once it is, to look again.
+        let needed = settings.needsTap(connected: watcher.connected) || isLearning || tap.hasSwallowed
+        guard needed, isTrusted else {
             tap.stop()
             tapError = nil
             return
