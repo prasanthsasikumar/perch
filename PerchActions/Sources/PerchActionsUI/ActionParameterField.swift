@@ -54,6 +54,7 @@ public struct ShortcutRecorder: View {
     private let text: String
     private let onChange: (String) -> Void
     @State private var monitor: Any?
+    @State private var resignObserver: NSObjectProtocol?
 
     public init(text: String, onChange: @escaping (String) -> Void) {
         self.text = text
@@ -98,15 +99,30 @@ public struct ShortcutRecorder: View {
     }
 
     private func start() {
+        // Perch is a menu bar app, and clicking its Settings window does not
+        // make it the active app: without this the keys go to whatever app
+        // was in front and the recorder waits for nothing.
+        let window = NSApp.windows.first { $0.isVisible && $0.frame.contains(NSEvent.mouseLocation) }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             record(event)
             return nil
+        }
+        // Clicking another app ends recording rather than leaving it waiting.
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { stop() }
         }
     }
 
     private func stop() {
         if let monitor { NSEvent.removeMonitor(monitor) }
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
         monitor = nil
+        resignObserver = nil
     }
 
     private func record(_ event: NSEvent) {
