@@ -20,7 +20,7 @@
 - The tap callback allocates nothing and never waits on the main thread.
 - After adding any file, run `xcodegen generate` before `xcodebuild` (new files are otherwise silently absent).
 - Host tests: `xcodebuild test -project Perch.xcodeproj -scheme Perch -destination 'platform=macOS,arch=arm64'`. Package tests: `swift test --package-path <package>`.
-- No occurrence of the word "menudo" anywhere.
+- No occurrence of the banned old project name anywhere.
 - Finish by installing the Release build to `/Applications/Perch.app` (see the always-install note: quit Perch, move the old app to Trash, `ditto`, verify, open).
 
 ## Review Focus

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import PerchActionsUI
 import TapKit
 
 /// Tap's pane in Perch's Settings: MacTap's five settings panes as tabs.
@@ -260,7 +261,6 @@ private struct GestureSlotRow: View {
     let store: TapStore
     let slot: GestureSlot
     let layout: GestureLayout
-    @State private var parameter = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -273,6 +273,7 @@ private struct GestureSlotRow: View {
                     get: { slot.actionType },
                     set: { action in
                         var updated = slot
+                        if action != slot.actionType { updated.parameter = "" }
                         updated.actionType = action
                         store.updateSlot(updated)
                     }
@@ -287,22 +288,13 @@ private struct GestureSlotRow: View {
                 .accessibilityLabel("Test \(slot.label(layout: layout))")
             }
             if slot.actionType.needsParameter {
-                TextField(slot.actionType.parameterPlaceholder, text: $parameter, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(1...3)
-                    .font(slot.actionType == .shellCommand || slot.actionType == .appleScript
-                        ? .system(.body, design: .monospaced) : .body)
-                    .onChange(of: parameter) { _, value in
-                        guard value != slot.parameter else { return }
-                        var updated = slot
-                        updated.parameter = value
-                        store.updateSlot(updated)
-                    }
+                ActionParameterField(action: slot.actionType, parameter: slot.parameter) { value in
+                    guard value != slot.parameter else { return }
+                    var updated = slot
+                    updated.parameter = value
+                    store.updateSlot(updated)
+                }
             }
-        }
-        .onAppear { parameter = slot.parameter }
-        .onChange(of: slot.parameter) { _, value in
-            if value != parameter { parameter = value }
         }
     }
 }

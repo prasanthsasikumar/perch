@@ -93,6 +93,53 @@ public struct KeyChord: Equatable, Sendable {
         "f9": kVK_F9, "f10": kVK_F10, "f11": kVK_F11, "f12": kVK_F12,
     ]
 
+    /// The chord as `init(parsing:)` reads it back, e.g. `cmd+shift+k`.
+    /// `nil` for a key that has no name here (keypad keys and the like).
+    public var text: String? {
+        guard let key = Self.tokens[Int(keyCode)] else { return nil }
+        return (modifierNames.map(\.word) + [key]).joined(separator: "+")
+    }
+
+    /// The chord the way menus show it, e.g. `⇧⌘K`.
+    public var symbols: String {
+        let key = Self.keySymbols[Int(keyCode)] ?? Self.tokens[Int(keyCode)]?.uppercased() ?? "?"
+        // Menus order modifiers ⌃⌥⇧⌘, not the order they are typed.
+        let order: [Modifiers] = [.function, .control, .option, .shift, .command]
+        let names = modifierNames
+        return order.compactMap { flag in names.first { $0.flag == flag }?.symbol }.joined() + key
+    }
+
+    private var modifierNames: [(flag: Modifiers, word: String, symbol: String)] {
+        let all: [(Modifiers, String, String)] = [
+            (.command, "cmd", "⌘"), (.shift, "shift", "⇧"), (.control, "ctrl", "⌃"),
+            (.option, "opt", "⌥"), (.function, "fn", "fn "),
+        ]
+        return all.filter { modifiers.contains($0.0) }.map { (flag: $0.0, word: $0.1, symbol: $0.2) }
+    }
+
+    /// One name per key code, for writing a chord back out.
+    private static let tokens: [Int: String] = {
+        var map: [Int: String] = [:]
+        for (character, code) in characters { map[code] = String(character) }
+        let preferred = [
+            "space", "return", "tab", "esc", "delete", "forwarddelete",
+            "left", "right", "up", "down", "home", "end", "pageup", "pagedown", "minus",
+            "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+        ]
+        for name in preferred { if let code = named[name] { map[code] = name } }
+        return map
+    }()
+
+    private static let keySymbols: [Int: String] = [
+        kVK_Space: "Space", kVK_Return: "↩", kVK_Tab: "⇥", kVK_Escape: "⎋",
+        kVK_Delete: "⌫", kVK_ForwardDelete: "⌦",
+        kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
+        kVK_Home: "↖", kVK_End: "↘", kVK_PageUp: "⇞", kVK_PageDown: "⇟",
+        kVK_ANSI_Minus: "-",
+        kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6",
+        kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12",
+    ]
+
     static func keyCode(for token: String) -> UInt16? {
         if token.count == 1, let character = token.first, let code = characters[character] {
             return UInt16(code)

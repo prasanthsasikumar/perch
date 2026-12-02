@@ -12,6 +12,8 @@ packages:
     from: 1.3.1
   PerchKit:
     path: PerchKit
+  PerchActions:
+    path: PerchActions
   TasksPlugin:
     path: Plugins/TasksPlugin
   AnalyticsPlugin:
@@ -196,6 +198,8 @@ targets:
     dependencies:
       - package: TapPlugin
         product: TapKit
+      - package: PerchActions
+        product: PerchActionRunner
     settings:
       base:
         PRODUCT_NAME: PerchTap
@@ -246,6 +250,8 @@ targets:
     dependencies:
       - package: ScrollPlugin
         product: ScrollKit
+      - package: PerchActions
+        product: PerchActionRunner
     settings:
       base:
         PRODUCT_NAME: PerchScroll
@@ -278,6 +284,7 @@ targets:
         CFBundleVersion: "15"
         NSHumanReadableCopyright: "© 2026 Prasanth Sasikumar. Approach follows Scroll Reverser by Nick Moore, Apache License 2.0."
         NSAccessibilityUsageDescription: "Perch Scroll turns the scrolls you chose around before they reach the app under the pointer."
+        NSAppleEventsUsageDescription: "Perch Scroll asks System Events to type the shortcut a mouse button is mapped to, and runs your AppleScript actions."
   # The root helper behind the keep-awake toggle. Registered with
   # SMAppService.daemon by PerchKeepAwake and run by launchd, never launched directly.
   PerchHelper:

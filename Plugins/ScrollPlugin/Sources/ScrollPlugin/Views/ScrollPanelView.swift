@@ -1,3 +1,4 @@
+import AppKit
 import ScrollKit
 import SwiftUI
 
@@ -14,7 +15,7 @@ struct ScrollPanelView: View {
             }
             if case .failed(let message) = store.companion {
                 failure(message)
-            } else if store.settings.hasCompletedSetup {
+            } else if store.settings.hasCompletedSetup || store.settings.buttonsOn {
                 ScrollDashboard(store: store)
             } else {
                 ScrollSetupView(store: store)
@@ -89,6 +90,7 @@ struct ScrollReverserWarning: View {
 /// Set up: the status, the master switch, and the four toggles.
 private struct ScrollDashboard: View {
     @Bindable var store: ScrollStore
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -99,6 +101,7 @@ private struct ScrollDashboard: View {
                 Button("Start again") { store.retry() }
                     .controlSize(.small)
             }
+            if store.settings.hasCompletedSetup {
             VStack(spacing: 6) {
                 ScrollToggleRow(title: "Mouse wheel", icon: "computermouse", isOn: $store.settings.reverseMouse)
                 ScrollToggleRow(title: "Trackpad", icon: "hand.point.up.left", isOn: $store.settings.reverseTrackpad)
@@ -108,6 +111,25 @@ private struct ScrollDashboard: View {
             }
             .disabled(!store.settings.isOn)
             .opacity(store.settings.isOn ? 1 : 0.5)
+            }
+
+            if store.settings.buttonsOn {
+                HStack {
+                    Label(store.status?.activeModel.map { "Buttons: \($0.name)" } ?? "Buttons: no set-up mouse connected",
+                          systemImage: "computermouse")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Settings…") {
+                        // A menu bar only app is not frontmost when its panel
+                        // is clicked; activate first, as the other panels do.
+                        NSApp.activate(ignoringOtherApps: true)
+                        openSettings()
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                }
+            }
 
             if store.state == .active, let device = store.status?.lastDevice {
                 HStack {
@@ -133,11 +155,13 @@ private struct ScrollDashboard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            Toggle("Reverse scrolling", isOn: $store.settings.isOn)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .labelsHidden()
-                .help(store.settings.isOn ? "Pause: every scroll passes through unchanged" : "Reverse scrolling")
+            if store.settings.hasCompletedSetup {
+                Toggle("Reverse scrolling", isOn: $store.settings.isOn)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                    .help(store.settings.isOn ? "Pause: every scroll passes through unchanged" : "Reverse scrolling")
+            }
         }
     }
 
@@ -164,6 +188,7 @@ private struct ScrollDashboard: View {
 
     private var summary: String {
         let s = store.settings
+        if !s.isReversing { return "Scrolls as is · mouse buttons on" }
         let mouse = s.reverseMouse ? "Mouse reversed" : "Mouse as is"
         let trackpad = s.reverseTrackpad ? "trackpad reversed" : "trackpad as is"
         return "\(mouse) · \(trackpad)"

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import Observation
+import PerchActions
 import PerchKit
 import ScrollKit
 
@@ -34,11 +35,20 @@ public final class ScrollStore {
         didSet {
             guard settings != oldValue else { return }
             scheduleSave()
+            updateCompanion()
         }
     }
     public private(set) var status: ScrollStatus?
     public private(set) var companion: CompanionState = .off
     public private(set) var isScrollReverserRunning = false
+    /// Waiting for a button press to bind.
+    public private(set) var isLearning = false
+    /// The mouse the panel is editing. Defaults to the active one.
+    private var chosenMouse: MouseModel?
+    public var selectedMouse: MouseModel? {
+        get { chosenMouse ?? status?.activeModel ?? knownMice.first }
+        set { chosenMouse = newValue }
+    }
     public private(set) var loadFailureNotice: String?
     public private(set) var saveFailureNotice: String?
 
@@ -56,6 +66,12 @@ public final class ScrollStore {
     @ObservationIgnored private var lastLaunch: Date?
     @ObservationIgnored private var pendingSave: DispatchWorkItem?
     @ObservationIgnored private var ticker: Timer?
+    @ObservationIgnored private var lastLearnCount = 0
+    /// Asked for before the companion was up to hear it.
+    @ObservationIgnored private var pendingPostEvent = false
+    @ObservationIgnored private var learnTimer: DispatchWorkItem?
+    /// The companion stops listening after 15 s; so does the store.
+    @ObservationIgnored var learnTimeout: TimeInterval = 15
 
     public static let filename = ScrollLink.configFilename
 
@@ -90,10 +106,11 @@ public final class ScrollStore {
 
     // MARK: - Lifecycle
 
-    /// The companion runs while the plugin is on and set up, or while its
-    /// setup is on screen. Never for someone who upgraded and has not looked.
+    /// The companion runs while the plugin is on and set up, while its setup
+    /// is on screen, or while Mouse buttons is on (even with no button yet,
+    /// so the first one can be added). Never for someone who upgraded and has not looked.
     private var wantsCompanion: Bool {
-        isEnabled && (settings.hasCompletedSetup || isSettingUp)
+        isEnabled && (settings.hasCompletedSetup || isSettingUp || settings.buttonsOn)
     }
 
     public func setEnabled(_ enabled: Bool) {
@@ -121,6 +138,9 @@ public final class ScrollStore {
             companion = .off
             status = nil
             lastHeard = nil
+            lastLearnCount = 0
+            pendingPostEvent = false
+            endLearning()
         }
     }
 
@@ -157,9 +177,100 @@ public final class ScrollStore {
     func receive(_ newStatus: ScrollStatus) {
         guard isRunningCompanion else { return }
         lastHeard = clock()
+        if companion != .running { lastLearnCount = 0 }
         companion = .running
         status = newStatus
+        if pendingPostEvent {
+            pendingPostEvent = false
+            link.send(.requestPostEvent)
+        }
+        let isNewPress = newStatus.learnCount > lastLearnCount
+        lastLearnCount = newStatus.learnCount
+        if isLearning, isNewPress, let button = newStatus.learnedButton {
+            endLearning()
+            if let model = selectedMouse { addBinding(button: button, to: model) }
+        }
     }
+
+    // MARK: - Buttons
+
+    /// Connected mice in connect order, then those with a profile that are not
+    /// plugged in.
+    public var knownMice: [MouseModel] {
+        var result: [MouseModel] = []
+        for model in (status?.connectedMice ?? []) + settings.profiles.map(\.model) where !result.contains(model) {
+            result.append(model)
+        }
+        return result
+    }
+
+    /// Binds `button` of `model`, doing nothing yet. Left and right are never
+    /// offered. The first binding turns Buttons on and asks for the
+    /// permission that posting events needs.
+    public func addBinding(button: Int, to model: MouseModel) {
+        guard button >= 2 else { return }
+        let isFirst = !settings.profiles.contains { !$0.bindings.isEmpty }
+        var profiles = settings.profiles
+        let index = profiles.firstIndex { $0.model == model } ?? {
+            profiles.append(MouseProfile(model: model))
+            return profiles.count - 1
+        }()
+        guard !profiles[index].bindings.contains(where: { $0.button == button }) else { return }
+        profiles[index].bindings.append(ButtonBinding(button: button, action: .none))
+        settings.profiles = profiles
+        if isFirst {
+            settings.buttonsOn = true
+            requestPostEvent()
+        }
+    }
+
+    public func removeBinding(button: Int, from model: MouseModel) {
+        guard let index = settings.profiles.firstIndex(where: { $0.model == model }) else { return }
+        settings.profiles[index].bindings.removeAll { $0.button == button }
+    }
+
+    public func setAction(_ action: ActionType, parameter: String, button: Int, model: MouseModel) {
+        guard let p = settings.profiles.firstIndex(where: { $0.model == model }),
+              let b = settings.profiles[p].bindings.firstIndex(where: { $0.button == button }) else { return }
+        settings.profiles[p].bindings[b].action = action
+        settings.profiles[p].bindings[b].parameter = parameter
+    }
+
+    /// Learning needs Accessibility; without it the companion would ignore
+    /// the request and the panel would wait for nothing.
+    public func startLearning() {
+        guard isRunningCompanion, isTrusted, !isLearning else { return }
+        isLearning = true
+        link.send(.learnButton)
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.isLearning else { return }
+                self.endLearning()
+                self.link.send(.cancelLearn)
+            }
+        }
+        learnTimer = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + learnTimeout, execute: work)
+    }
+
+    public func cancelLearning() {
+        guard isLearning else { return }
+        endLearning()
+        link.send(.cancelLearn)
+    }
+
+    private func endLearning() {
+        learnTimer?.cancel()
+        learnTimer = nil
+        isLearning = false
+    }
+
+    /// Held until the companion has been heard from: sent while it is still
+    /// starting, the request would be dropped.
+    public func requestPostEvent() {
+        if companion == .running { link.send(.requestPostEvent) } else { pendingPostEvent = true }
+    }
+    public func requestAutomation() { link.send(.requestAutomation) }
 
     // MARK: - Setup
 
@@ -238,7 +349,7 @@ public final class ScrollStore {
         case .running:
             guard let status else { return .starting }
             if !status.isTrusted { return .needsAccessibility }
-            if !settings.isReversing { return .paused }
+            if !settings.needsTap(connected: status.connectedMice) { return .paused }
             return status.isTapActive ? .active : .starting
         }
     }

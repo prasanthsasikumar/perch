@@ -1,9 +1,12 @@
 import AppKit
 import ApplicationServices
+import PerchActionRunner
 import ScrollKit
 
 /// The engine Perch drives: holds the event tap while the settings and
-/// Accessibility allow it, and tells Perch where things stand. Main thread.
+/// Accessibility allow it, runs what the active mouse's extra buttons are
+/// mapped to, and tells Perch where things stand. Main thread, except for
+/// the tap's callback, which has a thread of its own (`ScrollTap`).
 final class Companion {
     private let configURL: URL?
     /// The Perch.app this companion is inside, which it outlives by no more
@@ -17,7 +20,28 @@ final class Companion {
     private var tapError: String?
     private var isTrusted = false
 
-    private let tap = ScrollTap()
+    private lazy var tap = ScrollTap(
+        onRun: { [weak self] binding in self?.run(binding) },
+        onLearned: { [weak self] button in self?.learned(button) },
+        onReleased: { [weak self] in
+            self?.update()
+            self?.sendStatus()
+        }
+    )
+    private let watcher = MouseWatcher()
+    private let permissions = Permissions(logPrefix: "Perch Scroll")
+    private lazy var executor = ActionExecutor(permissions: permissions, logPrefix: "Perch Scroll")
+
+    private var isLearning = false
+    private var learnTimeout: Timer?
+    private var learnedButton: Int?
+    private var learnCount = 0
+    private var logiOptionsRunning = false
+    private var isPollingPermissions = false
+
+    /// How long the panel's "press a button" waits before giving up.
+    private static let learnTimeoutInterval: TimeInterval = 15
+
     private var heartbeat: Timer?
     private var parentWatch: Timer?
     private var lastSentStatus: String?
@@ -42,6 +66,23 @@ final class Companion {
     }
 
     func run() {
+        watcher.onChange = { [weak self] _ in
+            guard let self else { return }
+            // A mouse that went away mid-press never sends its release.
+            self.tap.clearSwallowed()
+            self.update()
+            self.sendStatus()
+        }
+        watcher.start()
+
+        executor.onBlocked = { [weak self] in
+            guard let self, self.permissions.handleBlockedAction() else { return }
+            self.sendStatus()
+        }
+        permissions.onChange = { [weak self] in self?.sendStatus() }
+        permissions.checkAll()
+        logiOptionsRunning = Self.isLogiOptionsRunning()
+
         loadSettings()
 
         DistributedNotificationCenter.default().addObserver(
@@ -54,8 +95,10 @@ final class Companion {
         // Also how a grant made in System Settings is noticed: there is no
         // notification for it, so trust is re-checked every beat.
         heartbeat = Timer.scheduledTimer(withTimeInterval: ScrollLink.heartbeatInterval, repeats: true) { [weak self] _ in
-            self?.update()
-            self?.sendStatus(force: true)
+            guard let self else { return }
+            self.logiOptionsRunning = Self.isLogiOptionsRunning()
+            self.update()
+            self.sendStatus(force: true)
         }
         watchParent()
 
@@ -86,12 +129,21 @@ final class Companion {
         }
     }
 
-    /// Installs the tap when there is something to reverse and macOS allows
-    /// it, and removes it otherwise, so a paused Scroll touches no scrolls.
+    /// Installs the tap when there is something to reverse or a mouse
+    /// button to catch (or one to learn) and macOS allows it, and removes it
+    /// otherwise, so a paused Scroll touches no input at all.
     private func update() {
         isTrusted = AXIsProcessTrusted()
         tap.settings = settings
-        guard settings.isReversing, isTrusted else {
+        // A model with no profile, or Buttons off, gets an empty table, so
+        // every button event passes untouched.
+        tap.setTable(ButtonTable(profile: settings.activeProfile(connected: watcher.connected)))
+        updatePermissionPolling()
+        // A button the tap took (a learned one, say) stays caught until it
+        // is released, or the app would get a release with no press; the tap
+        // calls back once it is, to look again.
+        let needed = settings.needsTap(connected: watcher.connected) || isLearning || tap.hasSwallowed
+        guard needed, isTrusted else {
             tap.stop()
             tapError = nil
             return
@@ -114,8 +166,71 @@ final class Companion {
             shutDown()
         case .requestAccessibility:
             requestAccessibility()
+        case .learnButton:
+            beginLearning()
+        case .cancelLearn:
+            endLearning()
+        case .requestPostEvent:
+            permissions.request(.accessibility)
+        case .requestAutomation:
+            permissions.request(.automation)
         }
         sendStatus()
+    }
+
+    // MARK: - Buttons
+
+    private func run(_ binding: ButtonBinding) {
+        NSLog("Perch Scroll: %@ for %@", binding.action.displayName, MouseButton.name(binding.button))
+        executor.execute(binding.action, parameter: binding.parameter)
+    }
+
+    /// The tap takes the next extra button pressed, even one with nothing
+    /// mapped to it yet, so it is installed for as long as this lasts.
+    private func beginLearning() {
+        isLearning = true
+        learnTimeout?.invalidate()
+        learnTimeout = Timer.scheduledTimer(withTimeInterval: Self.learnTimeoutInterval, repeats: false) { [weak self] _ in
+            self?.endLearning()
+            self?.sendStatus()
+        }
+        update()
+        tap.beginLearning()
+    }
+
+    private func endLearning() {
+        learnTimeout?.invalidate()
+        learnTimeout = nil
+        isLearning = false
+        tap.cancelLearning()
+        update()
+    }
+
+    private func learned(_ button: Int) {
+        learnedButton = button
+        learnCount += 1
+        endLearning()
+        sendStatus()
+    }
+
+    /// Permissions only matter while a button has something to run, so
+    /// they are watched only then.
+    private func updatePermissionPolling() {
+        let hasBindings = settings.buttonsOn && settings.profiles.contains { $0.bindings.contains(where: \.isRunnable) }
+        guard hasBindings != isPollingPermissions else { return }
+        isPollingPermissions = hasBindings
+        if hasBindings {
+            permissions.checkAll()
+            permissions.startPolling()
+        } else {
+            permissions.stopPolling()
+        }
+    }
+
+    private static func isLogiOptionsRunning() -> Bool {
+        NSWorkspace.shared.runningApplications.contains { app in
+            app.bundleIdentifier.map(ScrollLink.logiOptionsBundleIdentifiers.contains) == true
+        }
     }
 
     /// The prompt adds PerchScroll to the list in System Settings, switched
@@ -131,6 +246,8 @@ final class Companion {
     }
 
     private func shutDown() {
+        watcher.onChange = nil
+        watcher.stop()
         tap.stop()
         exit(EXIT_SUCCESS)
     }
@@ -166,6 +283,12 @@ final class Companion {
         status.lastWasReversed = tap.lastWasReversed
         status.configError = configError
         status.tapError = tapError
+        status.connectedMice = watcher.connected
+        status.activeModel = settings.activeProfile(connected: watcher.connected)?.model
+        status.learnedButton = learnedButton
+        status.learnCount = learnCount
+        status.permissions = permissions.state
+        status.logiOptionsRunning = logiOptionsRunning
         return status
     }
 

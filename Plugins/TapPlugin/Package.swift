@@ -11,11 +11,15 @@ let package = Package(
         .library(name: "TapKit", targets: ["TapKit"]),
     ],
     dependencies: [
-        .package(path: "../../PerchKit")
+        .package(path: "../../PerchKit"),
+        .package(path: "../../PerchActions"),
     ],
     targets: [
-        .target(name: "TapKit"),
-        .target(name: "TapPlugin", dependencies: ["TapKit", "PerchKit"]),
+        .target(name: "TapKit", dependencies: [.product(name: "PerchActions", package: "PerchActions")]),
+        .target(name: "TapPlugin", dependencies: [
+            "TapKit", "PerchKit",
+            .product(name: "PerchActionsUI", package: "PerchActions"),
+        ]),
         .testTarget(name: "TapKitTests", dependencies: ["TapKit"]),
         // PerchKit is listed explicitly for the same reason as ServerPlugin's:
         // the tests construct a PluginStorage directly.

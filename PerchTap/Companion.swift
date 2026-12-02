@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import QuartzCore
+import PerchActionRunner
 import TapKit
 
 /// The engine Perch drives: listens to the sensor, classifies knocks, runs
@@ -23,7 +24,7 @@ final class Companion {
     private let permissions = Permissions()
     private let sound = TapSound()
     private let hud = HUDController()
-    private lazy var executor = ActionExecutor(permissions: permissions, sound: sound)
+    private lazy var executor = ActionExecutor(permissions: permissions, logPrefix: "Perch Tap")
 
     private var gestureSequence = 0
     private var lastGesture: DetectedGesture?
@@ -164,7 +165,7 @@ final class Companion {
         case .test(let side, let count):
             if let slot = config.slot(side: side, tapCount: count) {
                 lastExecuted = slot.actionType
-                executor.execute(slot)
+                run(slot)
             }
         case .simulateArrows(let on):
             let wasRunning = sensor.snapshot().isStreaming
@@ -244,9 +245,17 @@ final class Companion {
         }
 
         lastExecuted = slot.actionType
-        DispatchQueue.main.async { [executor] in
-            executor.execute(slot, targeting: frontApp)
+        DispatchQueue.main.async { [self] in
+            run(slot, targeting: frontApp)
         }
+    }
+
+    /// Plays the sound for a sound-only slot, then hands the action over.
+    private func run(_ slot: GestureSlot, targeting app: NSRunningApplication? = nil) {
+        if slot.actionType == .soundFX {
+            sound.playTapSound(side: slot.side, tapCount: slot.tapCount)
+        }
+        executor.execute(slot.actionType, parameter: slot.parameter, targeting: app)
     }
 
     // MARK: - Status
