@@ -252,7 +252,6 @@ final class Companion {
 
     /// Plays the sound for a sound-only slot, then hands the action over.
     private func run(_ slot: GestureSlot, targeting app: NSRunningApplication? = nil) {
-        NSLog("Perch Tap: execute %@ for %@ × %d", slot.actionType.displayName, slot.side.rawValue, slot.tapCount)
         if slot.actionType == .soundFX {
             sound.playTapSound(side: slot.side, tapCount: slot.tapCount)
         }

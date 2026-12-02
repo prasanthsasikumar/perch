@@ -25,7 +25,7 @@ public final class ButtonState {
     private var table = ButtonTable(profile: nil)
     private var isLearning = false
     /// One bit per button number whose press was taken. `CGEvent` numbers
-    /// buttons 0...31.
+    /// buttons 0...63 here; higher ones are never taken.
     private var swallowed: UInt64 = 0
 
     public init() {}
