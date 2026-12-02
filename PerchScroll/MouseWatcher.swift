@@ -77,8 +77,7 @@ final class MouseWatcher {
         let vendor = intProperty(device, kIOHIDVendorIDKey) ?? 0
         let product = intProperty(device, kIOHIDProductIDKey) ?? 0
         let name = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? "Mouse"
-        if vendor == 0 { return nil }
-        if vendor == 0x05AC && name.localizedCaseInsensitiveContains("Trackpad") { return nil }
+        if MouseModel.isExcludedPointer(vendorID: vendor, name: name) { return nil }
         return MouseModel(vendorID: vendor, productID: product, name: name)
     }
 

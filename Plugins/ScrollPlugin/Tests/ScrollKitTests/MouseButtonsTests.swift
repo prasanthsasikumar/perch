@@ -89,4 +89,13 @@ final class MouseButtonsTests: XCTestCase {
         XCTAssertEqual(t.binding(for: 2)?.action, .cut)
         XCTAssertNil(ButtonTable(profile: nil).binding(for: 2))
     }
+
+    func testTrackpadsAndVendorlessDevicesAreNotMice() {
+        XCTAssertTrue(MouseModel.isExcludedPointer(vendorID: 0x05AC, name: "Apple Internal Trackpad"))
+        XCTAssertTrue(MouseModel.isExcludedPointer(vendorID: 0x004C, name: "Magic Trackpad"))
+        XCTAssertTrue(MouseModel.isExcludedPointer(vendorID: 0x004C, name: "magic TRACKPAD 2"))
+        XCTAssertTrue(MouseModel.isExcludedPointer(vendorID: 0, name: "Mouse"))
+        XCTAssertFalse(MouseModel.isExcludedPointer(vendorID: 0x004C, name: "Magic Mouse"))
+        XCTAssertFalse(MouseModel.isExcludedPointer(vendorID: 0x046D, name: "MX Master 3"))
+    }
 }

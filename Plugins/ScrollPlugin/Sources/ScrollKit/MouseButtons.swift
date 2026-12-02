@@ -14,6 +14,14 @@ public struct MouseModel: Codable, Hashable, Sendable {
         self.name = name
     }
 
+    /// Whether a pointing device is not a mouse to map buttons on: Apple's
+    /// trackpads (USB reports vendor 0x05AC, Bluetooth 0x004C) and internal
+    /// devices that report no vendor.
+    public static func isExcludedPointer(vendorID: Int, name: String) -> Bool {
+        if vendorID == 0 { return true }
+        return (vendorID == 0x05AC || vendorID == 0x004C) && name.localizedCaseInsensitiveContains("Trackpad")
+    }
+
     public static func == (a: MouseModel, b: MouseModel) -> Bool {
         a.vendorID == b.vendorID && a.productID == b.productID
     }
