@@ -51,7 +51,11 @@ struct ButtonsSection: View {
         ForEach(list) { binding in
             BindingRow(
                 binding: binding,
-                setAction: { store.setAction($0, parameter: binding.parameter, button: binding.button, model: mouse) },
+                // A new action starts with an empty parameter: a shortcut is not a URL.
+                setAction: { action in
+                    let parameter = action == binding.action ? binding.parameter : ""
+                    store.setAction(action, parameter: parameter, button: binding.button, model: mouse)
+                },
                 setParameter: { store.setAction(binding.action, parameter: $0, button: binding.button, model: mouse) },
                 remove: { store.removeBinding(button: binding.button, from: mouse) }
             )
@@ -150,11 +154,8 @@ private struct BindingRow: View {
                 .accessibilityLabel("Remove \(MouseButton.name(binding.button))")
             }
             if binding.action.needsParameter {
-                TextField(
-                    binding.action.parameterLabel,
-                    text: Binding(get: { binding.parameter }, set: setParameter),
-                    prompt: Text(binding.action.parameterPlaceholder)
-                )
+                ActionParameterField(action: binding.action, parameter: binding.parameter, onChange: setParameter)
+                    .padding(.leading, 78)
             }
         }
     }
