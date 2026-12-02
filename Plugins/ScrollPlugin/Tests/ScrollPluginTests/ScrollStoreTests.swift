@@ -69,6 +69,17 @@ final class ScrollStoreTests: XCTestCase {
         store.setEnabled(false)
     }
 
+    /// Someone who only wants buttons never ran the reversing setup.
+    func testTurningButtonsOnWithNoProfilesStartsTheCompanion() throws {
+        let store = try makeStore()
+        store.setEnabled(true)
+        XCTAssertEqual(link.launches, 0)
+        store.settings.buttonsOn = true
+        XCTAssertEqual(link.launches, 1)
+        XCTAssertEqual(store.companion, .starting)
+        store.setEnabled(false)
+    }
+
     func testSetupStartsTheCompanionSoItCanAskForAccessibility() throws {
         let store = try makeStore()
         store.setEnabled(true)

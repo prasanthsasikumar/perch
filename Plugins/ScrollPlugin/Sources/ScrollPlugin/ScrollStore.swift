@@ -106,10 +106,11 @@ public final class ScrollStore {
 
     // MARK: - Lifecycle
 
-    /// The companion runs while the plugin is on and set up, or while its
-    /// setup is on screen. Never for someone who upgraded and has not looked.
+    /// The companion runs while the plugin is on and set up, while its setup
+    /// is on screen, or while Mouse buttons is on (even with no button yet,
+    /// so the first one can be added). Never for someone who upgraded and has not looked.
     private var wantsCompanion: Bool {
-        isEnabled && (settings.hasCompletedSetup || isSettingUp || settings.hasButtonBindings)
+        isEnabled && (settings.hasCompletedSetup || isSettingUp || settings.buttonsOn)
     }
 
     public func setEnabled(_ enabled: Bool) {
@@ -242,7 +243,11 @@ public final class ScrollStore {
         isLearning = true
         link.send(.learnButton)
         let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.isLearning = false }
+            MainActor.assumeIsolated {
+                guard let self, self.isLearning else { return }
+                self.endLearning()
+                self.link.send(.cancelLearn)
+            }
         }
         learnTimer = work
         DispatchQueue.main.asyncAfter(deadline: .now() + learnTimeout, execute: work)
