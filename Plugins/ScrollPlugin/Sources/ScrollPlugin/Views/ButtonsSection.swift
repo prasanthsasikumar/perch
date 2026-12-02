@@ -67,6 +67,9 @@ struct ButtonsSection: View {
                 Spacer()
                 Button("Cancel") { store.cancelLearning() }
             }
+        } else if store.status?.connectedMice.contains(mouse) != true {
+            Text("Connect this mouse to add buttons")
+                .font(.caption).foregroundStyle(.secondary)
         } else if store.isTrusted {
             Button("Add button") { store.startLearning() }
         } else {
@@ -84,7 +87,7 @@ struct ButtonsSection: View {
     private var permissionRows: some View {
         let permissions = store.status?.permissions ?? ActionPermissions()
         LabeledContent("Send keystrokes") {
-            if permissions.postEvent == .granted {
+            if permissions.canPostEvents {
                 Text("Granted").foregroundStyle(.green)
             } else {
                 Button("Allow…") { store.requestPostEvent() }
