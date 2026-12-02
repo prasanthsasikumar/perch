@@ -245,7 +245,28 @@ final class ScrollStoreTests: XCTestCase {
         store.addBinding(button: 3, to: mouseA)
         store.addBinding(button: 4, to: mouseA)
         XCTAssertTrue(store.settings.buttonsOn)
+        XCTAssertFalse(link.sent.contains(.requestPostEvent))
+        link.reply()
+        link.reply()
         XCTAssertEqual(link.sent.filter { $0 == .requestPostEvent }.count, 1)
+        store.requestPostEvent()
+        XCTAssertEqual(link.sent.filter { $0 == .requestPostEvent }.count, 2)
+        store.setEnabled(false)
+    }
+
+    func testLearningWorksAfterTheCompanionRestarts() throws {
+        let store = try makeStore(setUp: true)
+        store.setEnabled(true)
+        link.reply { $0.isTrusted = true }
+        store.startLearning()
+        link.reply { $0.isTrusted = true; $0.learnedButton = 3; $0.learnCount = 1 }
+        store.setEnabled(false)
+        store.setEnabled(true)
+        link.reply { $0.isTrusted = true }
+        store.selectedMouse = mouseA
+        store.startLearning()
+        link.reply { $0.isTrusted = true; $0.learnedButton = 4; $0.learnCount = 1 }
+        XCTAssertEqual(store.settings.profiles.first { $0.model == mouseA }?.bindings.map(\.button), [4])
         store.setEnabled(false)
     }
 
@@ -273,6 +294,9 @@ final class ScrollStoreTests: XCTestCase {
         link.reply { $0.isTrusted = true; $0.connectedMice = [self.mouseA]; $0.activeModel = self.mouseA }
         XCTAssertEqual(store.state, .paused)
         store.addBinding(button: 3, to: mouseA)
+        link.reply { $0.isTrusted = true; $0.connectedMice = [self.mouseA]; $0.activeModel = self.mouseA }
+        XCTAssertEqual(store.state, .paused)
+        store.setAction(.mute, parameter: "", button: 3, model: mouseA)
         link.reply { $0.isTrusted = true; $0.connectedMice = [self.mouseA]; $0.activeModel = self.mouseA }
         XCTAssertEqual(store.state, .starting)
         link.reply { $0.isTrusted = true; $0.isTapActive = true; $0.connectedMice = [self.mouseA]; $0.activeModel = self.mouseA }

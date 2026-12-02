@@ -44,7 +44,7 @@ public final class ScrollStore {
     /// Waiting for a button press to bind.
     public private(set) var isLearning = false
     /// The mouse the panel is editing. Defaults to the active one.
-    @ObservationIgnored private var chosenMouse: MouseModel?
+    private var chosenMouse: MouseModel?
     public var selectedMouse: MouseModel? {
         get { chosenMouse ?? status?.activeModel ?? knownMice.first }
         set { chosenMouse = newValue }
@@ -67,6 +67,8 @@ public final class ScrollStore {
     @ObservationIgnored private var pendingSave: DispatchWorkItem?
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var lastLearnCount = 0
+    /// Asked for before the companion was up to hear it.
+    @ObservationIgnored private var pendingPostEvent = false
     @ObservationIgnored private var learnTimer: DispatchWorkItem?
     /// The companion stops listening after 15 s; so does the store.
     @ObservationIgnored var learnTimeout: TimeInterval = 15
@@ -135,6 +137,8 @@ public final class ScrollStore {
             companion = .off
             status = nil
             lastHeard = nil
+            lastLearnCount = 0
+            pendingPostEvent = false
             endLearning()
         }
     }
@@ -172,8 +176,13 @@ public final class ScrollStore {
     func receive(_ newStatus: ScrollStatus) {
         guard isRunningCompanion else { return }
         lastHeard = clock()
+        if companion != .running { lastLearnCount = 0 }
         companion = .running
         status = newStatus
+        if pendingPostEvent {
+            pendingPostEvent = false
+            link.send(.requestPostEvent)
+        }
         let isNewPress = newStatus.learnCount > lastLearnCount
         lastLearnCount = newStatus.learnCount
         if isLearning, isNewPress, let button = newStatus.learnedButton {
@@ -251,7 +260,11 @@ public final class ScrollStore {
         isLearning = false
     }
 
-    public func requestPostEvent() { link.send(.requestPostEvent) }
+    /// Held until the companion has been heard from: sent while it is still
+    /// starting, the request would be dropped.
+    public func requestPostEvent() {
+        if companion == .running { link.send(.requestPostEvent) } else { pendingPostEvent = true }
+    }
     public func requestAutomation() { link.send(.requestAutomation) }
 
     // MARK: - Setup
@@ -331,8 +344,7 @@ public final class ScrollStore {
         case .running:
             guard let status else { return .starting }
             if !status.isTrusted { return .needsAccessibility }
-            let hasButtons = settings.activeProfile(connected: status.connectedMice)?.bindings.isEmpty == false
-            if !settings.isReversing, !hasButtons { return .paused }
+            if !settings.needsTap(connected: status.connectedMice) { return .paused }
             return status.isTapActive ? .active : .starting
         }
     }
