@@ -24,6 +24,8 @@
 	<true/>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Perch Scroll turns the scrolls you chose around before they reach the app under the pointer.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Perch Scroll asks System Events to type the shortcut a mouse button is mapped to, and runs your AppleScript actions.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Prasanth Sasikumar. Approach follows Scroll Reverser by Nick Moore, Apache License 2.0.</string>
 </dict>

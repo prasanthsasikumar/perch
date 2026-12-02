@@ -3,7 +3,10 @@
 <plist version="1.0">
 <dict>
 	<!-- Not sandboxed: an event tap that changes other apps' scrolls is
-	     something the sandbox refuses. It needs no other entitlement; the
-	     Accessibility grant is what lets it change events. -->
+	     something the sandbox refuses. The Accessibility grant is what lets
+	     it change events. Under the hardened runtime, scripting System
+	     Events for a mouse button's shortcut still needs this. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
 </dict>
 </plist>

@@ -1,31 +1,89 @@
 import CoreGraphics
 import Foundation
+import os
 import ScrollKit
 
-/// The event tap that turns scrolls around. It sits on the main run loop, so
-/// its callback and everything that sets `settings` share one thread.
+/// The event tap that turns scrolls around and catches the extra mouse
+/// buttons. It runs on a thread of its own ("PerchScroll tap"), so a button
+/// action busy on the main thread can never make it slow to answer.
 ///
-/// The callback runs for every scroll on the Mac, and macOS disables a tap
-/// that is slow to answer, so it reads two phase fields, decides, and at
-/// most rewrites six numbers. Nothing in it allocates or logs.
+/// The callback runs for every scroll and extra-button event on the Mac, and
+/// macOS disables a tap that is slow to answer, so it reads a few fields,
+/// decides, and at most rewrites six numbers. Nothing in it waits on the main
+/// thread, logs, or allocates; an action it decides on is handed to the main
+/// queue (the one allocation, made only when a mapped button is pressed).
+///
+/// Everything the callback shares with the main thread (the settings
+/// snapshot, the `ButtonState`, the port, what the last scroll was) is
+/// behind one `os_unfair_lock`, held only for the length of a decision.
 final class ScrollTap {
-    var settings = ScrollSettings.default
-    private(set) var lastDevice: ScrollDevice?
-    private(set) var lastWasReversed = false
+    /// A mapped button was pressed. Called on the main queue.
+    private let onRun: (ButtonBinding) -> Void
+    /// A button was pressed while learning. Called on the main queue.
+    private let onLearned: (Int) -> Void
 
-    private var port: CFMachPort?
+    private let lock: UnsafeMutablePointer<os_unfair_lock> = {
+        let lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+        lock.initialize(to: os_unfair_lock())
+        return lock
+    }()
+
+    // Guarded by `lock`.
+    private var _settings = ScrollSettings.default
+    private let buttons = ButtonState()
+    private var _lastDevice: ScrollDevice?
+    private var _lastWasReversed = false
+    private var _port: CFMachPort?
+
+    // Main thread only.
     private var source: CFRunLoopSource?
+    private var runLoop: CFRunLoop?
+
+    init(onRun: @escaping (ButtonBinding) -> Void, onLearned: @escaping (Int) -> Void) {
+        self.onRun = onRun
+        self.onLearned = onLearned
+    }
+
+    deinit {
+        stop()
+        lock.deinitialize(count: 1)
+        lock.deallocate()
+    }
+
+    private func locked<T>(_ body: () -> T) -> T {
+        os_unfair_lock_lock(lock)
+        defer { os_unfair_lock_unlock(lock) }
+        return body()
+    }
+
+    // MARK: - Main thread
+
+    var settings: ScrollSettings {
+        get { locked { _settings } }
+        set { locked { _settings = newValue } }
+    }
+
+    var lastDevice: ScrollDevice? { locked { _lastDevice } }
+    var lastWasReversed: Bool { locked { _lastWasReversed } }
 
     var isActive: Bool {
-        guard let port else { return false }
+        guard let port = locked({ _port }) else { return false }
         return CGEvent.tapIsEnabled(tap: port)
     }
+
+    func setTable(_ table: ButtonTable) { locked { buttons.setTable(table) } }
+    func beginLearning() { locked { buttons.beginLearning() } }
+    func cancelLearning() { locked { buttons.cancelLearning() } }
+    func clearSwallowed() { locked { buttons.clearSwallowed() } }
 
     /// Returns false if macOS refused, which it does without Accessibility.
     @discardableResult
     func start() -> Bool {
-        if port != nil { return true }
+        if locked({ _port }) != nil { return true }
         let mask = CGEventMask(1) << CGEventType.scrollWheel.rawValue
+            | CGEventMask(1) << CGEventType.otherMouseDown.rawValue
+            | CGEventMask(1) << CGEventType.otherMouseUp.rawValue
+            | CGEventMask(1) << CGEventType.otherMouseDragged.rawValue
         // Appended at the tail, as Scroll Reverser does, so a scroll is
         // turned around after any other tap (a mouse utility's smoothing,
         // say) has had it, and the app gets the final word.
@@ -39,44 +97,108 @@ final class ScrollTap {
         ) else {
             return false
         }
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, port, 0) else {
+            CFMachPortInvalidate(port)
+            return false
+        }
+
+        // The thread hands its run loop back before it starts running, so
+        // `stop()` always has one to stop. This is the only wait, and it is
+        // main waiting briefly on the tap thread, never the other way.
+        var threadRunLoop: CFRunLoop?
+        let ready = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            let current = CFRunLoopGetCurrent()
+            CFRunLoopAddSource(current, source, .commonModes)
+            threadRunLoop = current
+            ready.signal()
+            // Returns once stopped, or once the source is invalidated and the
+            // run loop has nothing left to wait on; the thread then exits.
+            CFRunLoopRun()
+        }
+        thread.name = "PerchScroll tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+
+        locked { _port = port }
         CGEvent.tapEnable(tap: port, enable: true)
-        self.port = port
         self.source = source
+        self.runLoop = threadRunLoop
         return true
     }
 
     func stop() {
-        if let source {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        let port = locked { () -> CFMachPort? in
+            let port = _port
+            _port = nil
+            _lastDevice = nil
+            _lastWasReversed = false
+            // A release that arrives after the tap is gone is never seen.
+            buttons.clearSwallowed()
+            return port
         }
         if let port {
             CGEvent.tapEnable(tap: port, enable: false)
             CFMachPortInvalidate(port)
         }
+        if let source {
+            CFRunLoopSourceInvalidate(source)
+        }
+        if let runLoop {
+            CFRunLoopStop(runLoop)
+        }
         source = nil
-        port = nil
-        lastDevice = nil
-        lastWasReversed = false
+        runLoop = nil
     }
 
     /// macOS switches a tap off when a callback is slow, or when secure input
-    /// starts; switch it back on.
+    /// starts; switch it back on. Called from main and from the tap thread.
     func reenable() {
-        guard let port, !CGEvent.tapIsEnabled(tap: port) else { return }
+        guard let port = locked({ _port }), !CGEvent.tapIsEnabled(tap: port) else { return }
         CGEvent.tapEnable(tap: port, enable: true)
     }
 
-    fileprivate func handle(_ event: CGEvent) {
+    // MARK: - Tap thread
+
+    fileprivate func handleScroll(_ event: CGEvent) {
         let device = ScrollClassifier.device(
             scrollPhase: event.getIntegerValueField(.scrollWheelEventScrollPhase),
             momentumPhase: event.getIntegerValueField(.scrollWheelEventMomentumPhase)
         )
-        let axes = settings.axesToReverse(for: device)
-        lastDevice = device
-        lastWasReversed = !axes.isEmpty
+        os_unfair_lock_lock(lock)
+        let axes = _settings.axesToReverse(for: device)
+        _lastDevice = device
+        _lastWasReversed = !axes.isEmpty
+        os_unfair_lock_unlock(lock)
         ScrollReversal.reverse(axes, on: EventFields(event: event))
+    }
+
+    /// Whether to let the button event through.
+    fileprivate func handleButton(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        let button = Int(event.getIntegerValueField(.mouseEventButtonNumber))
+        os_unfair_lock_lock(lock)
+        let decision: ButtonState.Decision = switch type {
+        case .otherMouseDown: buttons.down(button: button)
+        case .otherMouseUp: buttons.up(button: button)
+        default: buttons.dragged(button: button)
+        }
+        os_unfair_lock_unlock(lock)
+
+        switch decision {
+        case .pass:
+            return true
+        case .swallow:
+            return false
+        case .run(let binding):
+            let onRun = onRun
+            DispatchQueue.main.async { onRun(binding) }
+            return false
+        case .learned(let number):
+            let onLearned = onLearned
+            DispatchQueue.main.async { onLearned(number) }
+            return false
+        }
     }
 }
 
@@ -99,7 +221,8 @@ private struct EventFields: ScrollFieldAccess {
     }
 }
 
-/// Returns the event it was given, changed in place or not.
+/// Returns the event it was given, changed in place or not, or nil to drop
+/// a button event that was taken.
 private func scrollTapCallback(
     proxy: CGEventTapProxy,
     type: CGEventType,
@@ -112,7 +235,9 @@ private func scrollTapCallback(
     case .tapDisabledByTimeout, .tapDisabledByUserInput:
         tap.reenable()
     case .scrollWheel:
-        tap.handle(event)
+        tap.handleScroll(event)
+    case .otherMouseDown, .otherMouseUp, .otherMouseDragged:
+        if !tap.handleButton(type, event) { return nil }
     default:
         break
     }
